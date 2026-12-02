@@ -1,7 +1,14 @@
 import streamlit as st
-from rag_core import consultar_rag, TOP_K, SIMILARITY_THRESHOLD
+from rag_core import consultar_rag, garantir_base_indexada, TOP_K, SIMILARITY_THRESHOLD
 
 st.set_page_config(page_title="Assistente RAG - LGPD", page_icon="🛡️", layout="wide")
+
+@st.cache_resource(show_spinner="Indexando documentos oficiais da LGPD na nuvem...")
+def inicializar_banco():
+    garantir_base_indexada()
+    return True
+
+inicializar_banco()
 
 st.title("🛡️ Assistente de Dúvidas sobre LGPD (RAG)")
 st.markdown("Respostas fundamentadas exclusivamente na legislação brasileira e guias oficiais da ANPD.")

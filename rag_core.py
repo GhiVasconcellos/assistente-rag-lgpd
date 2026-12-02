@@ -13,13 +13,19 @@ COLLECTION_NAME = "acervo_lgpd"
 
 CHUNK_SIZE = 1200            # Tamanho máximo de caracteres por trecho
 CHUNK_OVERLAP = 200          # Sobreposição entre trechos
-TOP_K = 10                    # Quantidade de trechos recuperados
+TOP_K = 10                   # Quantidade de trechos recuperados
 SIMILARITY_THRESHOLD = 0.45  # Limiar ajustado para o modelo local do ChromaDB
 
 def get_client():
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
-        raise ValueError("Variável GEMINI_API_KEY não encontrada. Configure no terminal antes de rodar.")
+        try:
+            import streamlit as st
+            api_key = st.secrets.get("GEMINI_API_KEY")
+        except Exception:
+            pass
+    if not api_key:
+        raise ValueError("Variável GEMINI_API_KEY não encontrada. Configure no .env ou nos Secrets do Streamlit.")
     return genai.Client(api_key=api_key)
 
 def criar_chunks(texto, tamanho=CHUNK_SIZE, sobreposicao=CHUNK_OVERLAP):
@@ -81,8 +87,19 @@ def indexar_documentos():
     
     print(f"\nIndexação finalizada com sucesso! Total de chunks salvos: {doc_id}")
 
+def garantir_base_indexada():
+    chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
+    try:
+        collection = chroma_client.get_collection(name=COLLECTION_NAME)
+        if collection.count() == 0:
+            indexar_documentos()
+    except Exception:
+        indexar_documentos()
+
 def consultar_rag(pergunta, top_k=TOP_K, limiar=SIMILARITY_THRESHOLD):
     client = get_client()
+    garantir_base_indexada()
+    
     chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
     collection = chroma_client.get_collection(name=COLLECTION_NAME)
 
