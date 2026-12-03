@@ -38,7 +38,12 @@ def criar_chunks(texto, tamanho=CHUNK_SIZE, sobreposicao=CHUNK_OVERLAP):
     return chunks
 
 def listar_modelos_geracao(client):
-    return ["gemini-3.8-flash", "gemini-3.1-flash-lite"]
+    return [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.1-flash-lite"
+    ]
 
 def indexar_documentos():
     chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
