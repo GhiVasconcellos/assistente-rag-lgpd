@@ -16,7 +16,14 @@ CHUNK_OVERLAP = 200          # Sobreposição entre trechos
 TOP_K = 10                   # Quantidade de trechos recuperados
 SIMILARITY_THRESHOLD = 0.45  # Limiar ajustado para o modelo local do ChromaDB
 
+_CACHE_CLIENT = None
+_CACHE_COLLECTION = None
+
 def get_client():
+    global _CACHE_CLIENT
+    if _CACHE_CLIENT is not None:
+        return _CACHE_CLIENT
+
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         try:
@@ -26,7 +33,9 @@ def get_client():
             pass
     if not api_key:
         raise ValueError("Variável GEMINI_API_KEY não encontrada. Configure no .env ou nos Secrets do Streamlit.")
-    return genai.Client(api_key=api_key)
+    
+    _CACHE_CLIENT = genai.Client(api_key=api_key)
+    return _CACHE_CLIENT
 
 def criar_chunks(texto, tamanho=CHUNK_SIZE, sobreposicao=CHUNK_OVERLAP):
     chunks = []
@@ -37,15 +46,14 @@ def criar_chunks(texto, tamanho=CHUNK_SIZE, sobreposicao=CHUNK_OVERLAP):
         inicio += tamanho - sobreposicao
     return chunks
 
-def listar_modelos_geracao(client):
+def listar_modelos_geracao(client=None):
     return [
         "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-3.8-flash",
-        "gemini-3.1-flash-lite"
+        "gemini-2.5-flash-lite"
     ]
 
 def indexar_documentos():
+    global _CACHE_COLLECTION
     chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
     
     try:
@@ -61,7 +69,7 @@ def indexar_documentos():
     arquivos_pdf = sorted(glob.glob(os.path.join(DOCS_DIR, "*.pdf")))
     if not arquivos_pdf:
         print(f"Nenhum PDF encontrado na pasta '{DOCS_DIR}/'.")
-        return
+        return collection
 
     print(f"Encontrados {len(arquivos_pdf)} PDFs. Indexando localmente...")
     
@@ -91,22 +99,37 @@ def indexar_documentos():
         print(f" -> Concluído: {nome_arquivo} ({len(docs_lote)} chunks)")
     
     print(f"\nIndexação finalizada com sucesso! Total de chunks salvos: {doc_id}")
+    _CACHE_COLLECTION = collection
+    return collection
 
-def garantir_base_indexada():
+def obter_colecao_pronta():
+    global _CACHE_COLLECTION
+    if _CACHE_COLLECTION is not None:
+        return _CACHE_COLLECTION
+
     chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
     try:
         collection = chroma_client.get_collection(name=COLLECTION_NAME)
         if collection.count() == 0:
-            indexar_documentos()
+            collection = indexar_documentos()
     except Exception:
-        indexar_documentos()
+        collection = indexar_documentos()
+
+    # Aquece o modelo de embedding local uma única vez na inicialização
+    try:
+        collection.query(query_texts=["aquecimento"], n_results=1)
+    except Exception:
+        pass
+
+    _CACHE_COLLECTION = collection
+    return collection
+
+def garantir_base_indexada():
+    obter_colecao_pronta()
 
 def consultar_rag(pergunta, top_k=TOP_K, limiar=SIMILARITY_THRESHOLD):
     client = get_client()
-    garantir_base_indexada()
-    
-    chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
-    collection = chroma_client.get_collection(name=COLLECTION_NAME)
+    collection = obter_colecao_pronta()
 
     resultados = collection.query(
         query_texts=[pergunta],
@@ -175,7 +198,7 @@ def consultar_rag(pergunta, top_k=TOP_K, limiar=SIMILARITY_THRESHOLD):
         except Exception as e:
             ultimo_erro = e
             print(f"   [Modelo {modelo} falhou ({type(e).__name__}), tentando próximo...]")
-            time.sleep(2)
+            time.sleep(0.5)
 
     if resposta_llm is None:
         raise ultimo_erro
